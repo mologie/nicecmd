@@ -262,6 +262,24 @@ func TestWrap_SubEnvVars(t *testing.T) {
 	}
 }
 
+func TestWrap_FlagOverridesEnv(t *testing.T) {
+	t.Setenv("NICECMD_TEST_FOO", "from-env")
+	t.Setenv("NICECMD_TEST_BAR", "invalid")
+
+	var got trivialConf
+	cmd := RootCommand(Run(func(cfg *trivialConf, cmd *cobra.Command, args []string) error {
+		got = *cfg
+		return nil
+	}), cobra.Command{Use: "nicecmd-test"}, trivialConf{})
+	cmd.SetArgs([]string{"--foo", "from-flag", "--bar", "2"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if got.Foo != "from-flag" || got.Bar != 2 {
+		t.Errorf(`expected foo="from-flag" and bar=2, got foo=%q and bar=%d`, got.Foo, got.Bar)
+	}
+}
+
 func TestWrap_DotEnv(t *testing.T) {
 	tt := []struct {
 		name      string

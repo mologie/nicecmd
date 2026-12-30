@@ -56,11 +56,13 @@ func applyEnvToFlag(cmd *cobra.Command, errors *[]FlagError) func(*pflag.Flag) {
 			flag.Annotations = make(map[string][]string)
 		}
 		if len(flag.Usage) != 0 {
-			flag.Annotations[annotationUsage] = []string{flag.Usage} // backup for printenv
+			// backup for printenv
+			flag.Annotations[annotationUsage] = []string{flag.Usage}
 		}
 		if annotations, ok := flag.Annotations[annotationEnv]; ok {
+			// cmdline flag takes precedence over an environment variable
 			env := annotations[0]
-			if value, ok := os.LookupEnv(env); ok {
+			if value, ok := os.LookupEnv(env); ok && !flag.Changed {
 				ansiColor := "32" // green
 				if err := flag.Value.Set(value); err != nil {
 					cmd.Printf("Error: environment variable %q: %s\n", env, err)
