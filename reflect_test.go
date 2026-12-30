@@ -5,6 +5,7 @@ import (
 	"encoding"
 	"fmt"
 	"net"
+	"net/netip"
 	"reflect"
 	"regexp"
 	"strings"
@@ -16,7 +17,7 @@ import (
 )
 
 type AllTypesConfig struct {
-	Bool           bool              `expect:"--bool * (env TEST_BOOL)" usage:"*"`
+	Bool           bool              `expect:"--bool[=true|false] * (env TEST_BOOL)" usage:"*"`
 	Bools          []bool            `expect:"--bools bools * (env TEST_BOOLS) (default [])" usage:"*"`
 	BytesHex       []byte            `expect:"--bytes-base64 bytesBase64 * (env TEST_BYTES_BASE64)" usage:"*" encoding:"hex"`
 	BytesBase64    []byte            `expect:"--bytes-hex bytesHex * (env TEST_BYTES_HEX)" usage:"*" encoding:"base64"`
@@ -51,7 +52,7 @@ type AllTypesConfig struct {
 	IPMask         net.IPMask        `expect:"--ip-mask ipMask * (env TEST_IP_MASK)" usage:"*"`
 	IPNet          net.IPNet         `expect:"--ip-net ipNet * (env TEST_IP_NET)" usage:"*"`
 	PFlagValue     pflagValue        `expect:"--pflag-value pflagValue * (env TEST_PFLAG_VALUE)" param:"pflag-value" env:"TEST_PFLAG_VALUE" usage:"*"`
-	TextValue      textValue         `expect:"--text-value * (env TEST_TEXT_VALUE)" param:"text-value" env:"TEST_TEXT_VALUE" usage:"*"`
+	TextValue      textValue         `expect:"--text-value text * (env TEST_TEXT_VALUE)" param:"text-value" env:"TEST_TEXT_VALUE" usage:"*"`
 }
 
 var _ pflag.Value = &pflagValue{}
@@ -183,6 +184,57 @@ func TestBindConfig_Nested(t *testing.T) {
 		}
 	} else {
 		t.Error("expected level1-hidden-inner flag to be present")
+	}
+}
+
+func TestBindConfig_TextValue(t *testing.T) {
+	conf := struct {
+		Since time.Time `usage:"*"`
+	}{
+		Since: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	}
+	cmd := &cobra.Command{}
+	BindConfig(cmd, &conf)
+	fs := cmd.Flags()
+
+	flag := fs.Lookup("since")
+	if flag.DefValue != "2026-01-02T03:04:05Z" {
+		t.Errorf("unexpected default value %q", flag.DefValue)
+	}
+
+	if err := fs.Set("since", "2027-01-02T03:04:05Z"); err != nil {
+		t.Errorf("set since: %v", err)
+	}
+	if expected := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC); !conf.Since.Equal(expected) {
+		t.Errorf("expected since to be %v, got %v", expected, conf.Since)
+	}
+	if err := fs.Set("since", "invalid"); err == nil {
+		t.Error("expected error for invalid time")
+	}
+}
+
+func TestBindConfig_TextPlaceholder(t *testing.T) {
+	var conf struct {
+		Text     textValue
+		Time     time.Time
+		Addr     netip.Addr
+		AddrPort netip.AddrPort
+		Prefix   netip.Prefix
+		Custom   netip.AddrPort "usage:\"listen on `endpoint`\""
+	}
+	cmd := &cobra.Command{}
+	BindConfig(cmd, &conf)
+	for flagName, expected := range map[string]string{
+		"text":      "text",
+		"time":      "time",
+		"addr":      "addr",
+		"addr-port": "addr:port",
+		"prefix":    "addr/bits",
+		"custom":    "endpoint",
+	} {
+		if name, _ := pflag.UnquoteUsage(cmd.Flags().Lookup(flagName)); name != expected {
+			t.Errorf("expected placeholder %q for %q, got %q", expected, flagName, name)
+		}
 	}
 }
 

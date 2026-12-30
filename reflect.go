@@ -4,6 +4,7 @@ import (
 	"encoding"
 	"fmt"
 	"net"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -232,8 +233,9 @@ func recurseStruct(
 				// get used as flags with Cobra in frontend tools. This is a catch-all for those.
 				fs.VarP(flagValue, tags.name, tags.abbrev, tags.usage)
 			} else if decoder, encoder, ok := getTextDecoderEncoder(in); ok {
-				// pflag 1.0.7 adds support for anything that implements text marshalling
-				fs.TextVarP(decoder, tags.name, tags.abbrev, encoder, tags.usage)
+				// Not using TextVarP, because it shows the Go type (*time.Time) in usage.
+				textValue := &textWrap{decoder: decoder, encoder: encoder}
+				fs.VarP(textValue, tags.name, tags.abbrev, tags.usage)
 			} else if value.Kind() == reflect.Struct && value.Type().NumField() > 0 {
 				// Recurse into sub-structs
 				if structField.Anonymous {
@@ -375,4 +377,40 @@ func getTextDecoderEncoder(in any) (encoding.TextUnmarshaler, encoding.TextMarsh
 		}
 	}
 	return nil, nil, false
+}
+
+var _ pflag.Value = &textWrap{}
+
+// textWrap implements pflag.Value for types that support text marshalling.
+type textWrap struct {
+	decoder encoding.TextUnmarshaler
+	encoder encoding.TextMarshaler
+}
+
+func (tw *textWrap) Set(value string) error {
+	return tw.decoder.UnmarshalText([]byte(value))
+}
+
+func (tw *textWrap) String() string {
+	text, err := tw.encoder.MarshalText()
+	if err != nil {
+		return ""
+	}
+	return string(text)
+}
+
+// Type returns the placeholder for the flag's value in usage.
+func (tw *textWrap) Type() string {
+	switch tw.decoder.(type) {
+	case *netip.Addr:
+		return "addr"
+	case *netip.AddrPort:
+		return "addr:port"
+	case *netip.Prefix:
+		return "addr/bits"
+	case *time.Time:
+		return "time"
+	default:
+		return "text"
+	}
 }
